@@ -1,22 +1,3 @@
-{
-  "id": "fc-001",
-  "slug": "dpwh-ghost-flood-control-claim",
-  "title": "Claim that ₱500M flood control project in Bulacan was completed in 2024",
-  "verdict": "False",
-  "claim_date": "2025-02-14",
-  "checked_date": "2025-02-18",
-  "claimant": "Social media post",
-  "agency_or_topic": "DPWH / Flood Control",
-  "tags": ["infrastructure", "bulacan", "procurement"],
-  "summary": "Public procurement records and inspection logs show the contract remained suspended in 2024.",
-  "analysis": "Cross-checking PhilGEPS award notices against regional inspection disclosures shows work stalled after initial site clearing.",
-  "sources": [
-    {
-      "title": "PhilGEPS Procurement Notice",
-      "url": "https://example.gov.ph/notice-123"
-    }
-  ]
-}
 import argparse
 import html
 import json
@@ -150,13 +131,12 @@ def render_html_page(entry: dict) -> str:
 
 
 def render_index_html(entries: list[dict]) -> str:
-    esc = html.escape
-    items_html = "\n".join(
-        f'<li><a href="{esc(e["html_path"])}">{esc(e["title"])}</a> '
-        f'<strong>[{esc(e["verdict"])}]</strong> '
-        f'<small>({esc(e["checked_date"] or e["claim_date"] or "undated")})</small></li>'
-        for e in entries
-    )
+    verdicts = sorted({e["verdict"] for e in entries if e["verdict"]})
+    options_html = ['<option value="">All verdicts</option>'] + [
+        f'<option value="{html.escape(v)}">{html.escape(v)}</option>' for v in verdicts
+    ]
+    verdict_options = "\n      ".join(options_html)
+
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -164,16 +144,102 @@ def render_index_html(entries: list[dict]) -> str:
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Fact-Check Index</title>
   <style>
-    body {{ font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; line-height: 1.6; }}
-    li {{ margin-bottom: 0.6rem; }}
+    body {{ font-family: system-ui, sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem; line-height: 1.6; color: #1a1a1a; }}
+    .controls {{ display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.25rem 0; }}
+    input[type="search"], select {{ padding: 0.55rem 0.75rem; font-size: 1rem; border: 1px solid #bbb; border-radius: 6px; }}
+    input[type="search"] {{ flex: 1 1 280px; }}
+    .count {{ color: #444; font-size: 0.95rem; margin-bottom: 1rem; }}
+    .card {{ border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin-bottom: 0.9rem; }}
+    .card-top {{ display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem; }}
+    .verdict {{ font-weight: 700; font-size: 0.85rem; padding: 0.15rem 0.5rem; border: 1px solid #888; border-radius: 4px; background: #f8f8f8; }}
+    .meta {{ color: #555; font-size: 0.88rem; }}
+    .summary {{ margin: 0.4rem 0 0; color: #333; }}
   </style>
 </head>
 <body>
   <h1>Fact-Check Entries</h1>
-  <p>Total entries: {len(entries)} &middot; <a href="search-index.json">Search JSON</a></p>
-  <ul>
-    {items_html}
-  </ul>
+  <p>Total indexed entries: {len(entries)} &middot; <a href="search-index.json">Raw search-index.json</a></p>
+
+  <div class="controls">
+    <input id="search-input" type="search" placeholder="Search by keyword, ID, agency, tag, or claim..." aria-label="Search fact-checks" />
+    <select id="verdict-filter" aria-label="Filter by verdict">
+      {verdict_options}
+    </select>
+  </div>
+
+  <div id="result-count" class="count">Loading entries...</div>
+  <div id="results"></div>
+
+  <script>
+    const searchInput = document.getElementById("search-input");
+    const verdictFilter = document.getElementById("verdict-filter");
+    const resultsEl = document.getElementById("results");
+    const countEl = document.getElementById("result-count");
+    let records = [];
+
+    function escapeHtml(value) {{
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }}
+
+    function renderResults() {{
+      const query = searchInput.value.trim().toLowerCase();
+      const selectedVerdict = verdictFilter.value;
+
+      const filtered = records.filter((item) => {{
+        const matchesVerdict = !selectedVerdict || item.verdict === selectedVerdict;
+        const haystack = item.search_text || "";
+        const matchesQuery = !query || haystack.includes(query);
+        return matchesVerdict && matchesQuery;
+      }});
+
+      countEl.textContent = `Showing ${{filtered.length}} of ${{records.length}} entries`;
+
+      if (filtered.length === 0) {{
+        resultsEl.innerHTML = "<p>No matching fact-check entries found.</p>";
+        return;
+      }}
+
+      resultsEl.innerHTML = filtered
+        .map((item) => {{
+          const dateText = item.checked_date || item.claim_date || "undated";
+          const tagsText = Array.isArray(item.tags) && item.tags.length ? ` &middot; Tags: ${{item.tags.join(", ")}}` : "";
+          return `
+            <article class="card">
+              <div class="card-top">
+                <span class="verdict">${{escapeHtml(item.verdict)}}</span>
+                <a href="${{escapeHtml(item.html_path)}}"><strong>${{escapeHtml(item.title)}}</strong></a>
+              </div>
+              <div class="meta">
+                ID: ${{escapeHtml(item.id)}} &middot; Date: ${{escapeHtml(dateText)}} &middot; Topic: ${{escapeHtml(item.agency_or_topic)}}${{escapeHtml(tagsText)}}
+              </div>
+              <p class="summary">${{escapeHtml(item.summary)}}</p>
+            </article>
+          `;
+        }})
+        .join("");
+    }}
+
+    fetch("search-index.json")
+      .then((res) => {{
+        if (!res.ok) throw new Error(`HTTP ${{res.status}}`);
+        return res.json();
+      }})
+      .then((data) => {{
+        records = Array.isArray(data) ? data : [];
+        renderResults();
+      }})
+      .catch((err) => {{
+        countEl.textContent = "Could not load search-index.json.";
+        resultsEl.innerHTML = `<p>Error loading search index: ${{escapeHtml(err.message)}}</p>`;
+      }});
+
+    searchInput.addEventListener("input", renderResults);
+    verdictFilter.addEventListener("change", renderResults);
+  </script>
 </body>
 </html>
 """
@@ -228,5 +294,10 @@ def build(entries_dir: Path, out_dir: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build searchable JSON, Markdown, and HTML from fact-check JSON.")
     parser.add_argument("--entries-dir", type=Path, default=Path("data/entries"))
-    parser.add_argument("--
-python scripts/build_factchecks.py --entries-dir data/entries --out-dir dist
+    parser.add_argument("--out-dir", type=Path, default=Path("dist"))
+    args = parser.parse_args()
+    build(args.entries_dir, args.out_dir)
+
+
+if __name__ == "__main__":
+    main()
